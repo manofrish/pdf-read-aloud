@@ -13,14 +13,19 @@ FIX = Path(__file__).parent / "fixtures"
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    made = []
+
     async def fake_synth(seg, rate, sem):  # no network in tests
-        p = tmp_path / f"{abs(hash(seg.text))}.mp3"
+        p = tts._cache_path(seg, rate)
         p.write_bytes(b"ID3fake-audio")
+        made.append(seg.text)
         return p
 
     monkeypatch.setattr(tts, "_synth_one", fake_synth)
     monkeypatch.setattr(tts, "CACHE_DIR", tmp_path)
-    return TestClient(web.app)
+    c = TestClient(web.app)
+    c.made = made
+    return c
 
 
 def test_read_along_api(client):
@@ -47,3 +52,21 @@ def test_read_along_api(client):
     assert seg.status_code == 200 and seg.headers["content-type"] == "audio/mpeg"
     assert client.get(f"/api/segment/{job}/9999.mp3").status_code == 404
     assert client.get(f"/api/plan/{job}?voice=robot").status_code == 400
+
+
+def test_next_passages_are_prepared_ahead(client):
+    with open(FIX / "en_article.pdf", "rb") as f:
+        job = client.post("/api/analyze", files={"file": ("en.pdf", f, "application/pdf")}).json()["job"]
+    plan = client.get(f"/api/plan/{job}").json()
+    assert len(plan) > 5
+    # read-along passages are short (a few sentences), so each is ready quickly
+    segs = web.jobs[job]["plans"]["female"]
+    assert max(len(s.text) for s in segs) <= web.READ_ALONG_CHUNK
+    client.get(f"/api/segment/{job}/0.mp3")
+    import time
+    for _ in range(50):  # background preparation finishes shortly after
+        if all(tts._cache_path(segs[j], "+0%").exists() for j in range(1, 1 + web.PREPARE_AHEAD)):
+            break
+        time.sleep(0.05)
+    for j in range(1, 1 + web.PREPARE_AHEAD):
+        assert tts._cache_path(segs[j], "+0%").exists(), f"passage {j} was not prepared ahead"

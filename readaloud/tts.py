@@ -53,11 +53,14 @@ class Segment:
     para_index: int = 0
 
 
-def plan_segments(paragraphs: list[Paragraph], vs: VoiceSettings) -> list[Segment]:
+def plan_segments(paragraphs: list[Paragraph], vs: VoiceSettings,
+                  max_chars: int = 1200) -> list[Segment]:
+    """Split paragraphs into passages for speech. Smaller passages (read-along mode) are
+    ready sooner, so reading starts quickly and the next passage is always prepared."""
     segs: list[Segment] = []
     for idx, para in enumerate(paragraphs):
         voice = vs.voice_for(para.lang)
-        chunks = T.chunk_text(T.speech_text(para.text))
+        chunks = T.chunk_text(T.speech_text(para.text), max_chars=max_chars)
         for i, ch in enumerate(chunks):
             last = i == len(chunks) - 1
             pause = 0

@@ -25,7 +25,8 @@ text** and **skips footnotes**, running headers, page numbers and diagram labels
   **read**, not dropped.
 - **Scanned PDFs**: optional OCR with Tesseract (`heb+eng`).
 - **Read along in the PDF**: the web page shows the PDF itself, starts reading right away
-  and highlights the paragraph being read on the page. Click any paragraph to read from
+  and highlights the paragraph being read on the page. While one passage is read, the next
+  ones are already prepared, so there is no waiting between paragraphs. Click any paragraph to read from
   there; change speed or voice on the fly. You can also show the skipped parts hatched in red.
 - **MP3 too**: make one MP3 file of the whole document, from the web page or the command line.
 

@@ -160,7 +160,7 @@
   <button class="ctl" id="rplay" title="Play / pause (space)">▶</button>
   <button class="ctl small" id="rnext" title="Next paragraph">⏭</button>
   <span id="rstatus">Press ▶ to start reading</span>
-  <audio id="reader" preload="auto"></audio>
+  <audio id="reader0" preload="auto"></audio><audio id="reader1" preload="auto"></audio>
 </div><div id="rtext" dir="auto"></div></div>
 
 <!-- MP3 player -->
@@ -282,16 +282,25 @@ $("pdfPages").onclick = (e) => {
 $("showskip").onchange = () => document.body.classList.toggle("showskip", $("showskip").checked);
 
 /* ------------------------------------------------------------------ read-along engine
-   The text is spoken passage by passage. Each passage's audio is made on demand, so
-   reading starts at once; the next passage is fetched while the current one plays. */
+   The text is spoken passage by passage (a few sentences each). While one passage is
+   read, the next ones are already being prepared on the server and downloaded, and the
+   very next one is loaded into a second player - so it starts the moment the current
+   one ends, with no pause for loading. */
+const PREFETCH = 3;
 let plan = [], cur = -1, playing = false, cache = new Map(), token = 0;
-const reader = $("reader");
+const players = [$("reader0"), $("reader1")];
+let active = 0;
+const R = () => players[active];          // the player that is reading now
+const spare = () => players[1 - active];  // the player holding the next passage
 
 async function loadPlan() {
   plan = await (await fetch(`/api/plan/${job}?voice=${$("rvoice").value}`)).json();
+  for (const [, v] of cache) v.then(URL.revokeObjectURL).catch(() => {});
   cache = new Map(); cur = -1;
+  players.forEach(p => { p.pause(); p.removeAttribute("src"); delete p.dataset.seg; });
   $("rstatus").textContent = "Press ▶ to start reading — or click a paragraph on the page";
   $("rtext").textContent = "";
+  fetchSeg(0)?.catch(() => {});           // start preparing the beginning right away
 }
 
 function segUrl(i) { return `/api/segment/${job}/${i}.mp3?voice=${$("rvoice").value}`; }
@@ -309,35 +318,64 @@ function fetchSeg(i) {
   return cache.get(i);
 }
 
+// Load passage i into the spare player so it can start instantly.
+async function preload(i) {
+  if (i >= plan.length) return;
+  let url;
+  try { url = await fetchSeg(i); } catch (e) { return; }
+  const p = spare();
+  if (p.dataset.seg === String(i) || cur + 1 !== i) return;
+  p.src = url; p.dataset.seg = i; p.load();
+}
+
 async function playSeg(i) {
   if (i < 0 || i >= plan.length) { finish(); return; }
   const my = ++token;
   cur = i; playing = true;
   setPlayIcon();
   mark(plan[i].para);
-  $("rstatus").textContent = `Loading… (paragraph ${plan[i].para + 1} of ${data.paragraphs.length})`;
-  let url;
-  try { url = await fetchSeg(i); }
-  catch (e) {
-    if (my !== token) return;
-    // one retry, then give up with a clear message
-    try { cache.delete(i); url = await fetchSeg(i); }
-    catch (e2) { playing = false; setPlayIcon(); $("rstatus").textContent = "⚠ " + e2.message + " — press ▶ to retry"; return; }
+  R().pause();
+  if (spare().dataset.seg === String(i)) {
+    active = 1 - active;                   // the next passage is already loaded: swap
+  } else {
+    $("rstatus").textContent = `Preparing… (paragraph ${plan[i].para + 1} of ${data.paragraphs.length})`;
+    let url;
+    try { url = await fetchSeg(i); }
+    catch (e) {
+      if (my !== token) return;
+      try { cache.delete(i); url = await fetchSeg(i); }  // one retry, then a clear message
+      catch (e2) { playing = false; setPlayIcon(); $("rstatus").textContent = "⚠ " + e2.message + " — press ▶ to retry"; return; }
+    }
+    if (my !== token) return;              // the user jumped elsewhere meanwhile
+    R().src = url; R().dataset.seg = i;
   }
-  if (my !== token) return;            // user jumped elsewhere meanwhile
-  reader.src = url;
-  reader.playbackRate = +$("rspeed").value;
-  try { await reader.play(); } catch (e) { playing = false; setPlayIcon(); return; }
+  R().playbackRate = +$("rspeed").value;
+  try { await R().play(); } catch (e) { if (my === token) { playing = false; setPlayIcon(); } return; }
   const p = data.paragraphs[plan[i].para];
   $("rstatus").textContent = `Page ${p.page} · paragraph ${plan[i].para + 1} of ${data.paragraphs.length}`;
-  fetchSeg(i + 1); fetchSeg(i + 2);   // prefetch so there is no gap
-  // free memory of passages far behind
-  for (const [k, v] of cache) if (k < i - 3) { v.then(URL.revokeObjectURL).catch(() => {}); cache.delete(k); }
+  for (let k = 1; k <= PREFETCH; k++) fetchSeg(i + k)?.catch(() => {});
+  preload(i + 1);
+  for (const [k, v] of cache) if (k < i - 2) { v.then(URL.revokeObjectURL).catch(() => {}); cache.delete(k); }
 }
 
-reader.onended = () => { if (playing) playSeg(cur + 1); };
+// Within a paragraph passages follow seamlessly; between paragraphs a short, natural
+// pause (the next passage is already loaded, so the pause is exactly this long).
+const PARAGRAPH_PAUSE_MS = 500;
+players.forEach((p, n) => {
+  p.onended = () => {
+    if (!playing || n !== active) return;
+    const next = cur + 1, my = token;
+    const newPara = next < plan.length && plan[next].para !== plan[cur].para;
+    if (!newPara) { playSeg(next); return; }
+    setTimeout(() => { if (playing && my === token) playSeg(next); },
+               PARAGRAPH_PAUSE_MS / +$("rspeed").value);
+  };
+});
 
+let marked = -1;
 function mark(paraIndex) {
+  if (paraIndex === marked) return;
+  marked = paraIndex;
   document.querySelectorAll(".box.now").forEach(b => b.classList.remove("now"));
   const boxes = document.querySelectorAll(`.box[data-i="${paraIndex}"]`);
   boxes.forEach(b => b.classList.add("now"));
@@ -348,17 +386,17 @@ function mark(paraIndex) {
 
 function startAtParagraph(p) {
   const i = plan.findIndex(s => s.para === p);
-  if (i >= 0) { reader.pause(); playSeg(i); }
+  if (i >= 0) playSeg(i);
 }
-function pauseReading() { if (!playing) return; playing = false; reader.pause(); setPlayIcon(); $("rstatus").textContent = "Paused"; }
-function stopReading() { token++; playing = false; reader.pause(); setPlayIcon(); }
-function finish() { playing = false; setPlayIcon(); $("rstatus").textContent = "Finished ✓"; cur = -1; }
+function pauseReading() { if (!playing) return; playing = false; R().pause(); setPlayIcon(); $("rstatus").textContent = "Paused"; }
+function stopReading() { token++; playing = false; players.forEach(p => p.pause()); setPlayIcon(); marked = -1; }
+function finish() { playing = false; setPlayIcon(); $("rstatus").textContent = "Finished ✓"; cur = -1; marked = -1; }
 function setPlayIcon() { $("rplay").textContent = playing ? "⏸" : "▶"; }
 
 $("rplay").onclick = () => {
   if (playing) { pauseReading(); return; }
-  if (cur >= 0 && reader.src && reader.currentTime > 0 && !reader.ended) {
-    playing = true; setPlayIcon(); reader.play();
+  if (cur >= 0 && R().src && R().currentTime > 0 && !R().ended) {
+    playing = true; setPlayIcon(); R().play();
     const p = data.paragraphs[plan[cur].para];
     $("rstatus").textContent = `Page ${p.page} · paragraph ${plan[cur].para + 1} of ${data.paragraphs.length}`;
   } else playSeg(cur >= 0 ? cur : 0);
@@ -366,16 +404,16 @@ $("rplay").onclick = () => {
 $("rnext").onclick = () => {
   const para = cur >= 0 ? plan[cur].para : -1;
   const i = plan.findIndex(s => s.para > para);
-  if (i >= 0) { reader.pause(); playSeg(i); }
+  if (i >= 0) playSeg(i);
 };
 $("rprev").onclick = () => {
   if (cur < 0) return;
   const para = plan[cur].para;
   // restart this paragraph if we are well into it, else go to the previous one
-  const target = reader.currentTime > 2 || cur > plan.findIndex(s => s.para === para) ? para : Math.max(0, para - 1);
+  const target = R().currentTime > 2 || cur > plan.findIndex(s => s.para === para) ? para : Math.max(0, para - 1);
   startAtParagraph(target);
 };
-$("rspeed").onchange = () => { reader.playbackRate = +$("rspeed").value; };
+$("rspeed").onchange = () => { players.forEach(p => p.playbackRate = +$("rspeed").value); };
 $("rvoice").onchange = async () => {
   const para = cur >= 0 ? plan[cur].para : null, was = playing;
   stopReading();

@@ -23,6 +23,9 @@ WORK = Path(tempfile.gettempdir()) / "readaloud-web"
 app = FastAPI(title="PDF Read Aloud")
 jobs: dict[str, dict] = {}
 _tts_limit = asyncio.Semaphore(4)
+_inflight: dict[tuple, asyncio.Task] = {}  # passages being prepared right now
+READ_ALONG_CHUNK = 350  # characters per read-along passage: a few sentences
+PREPARE_AHEAD = 3       # passages prepared in advance while one is being read
 
 
 def _job(job_id: str) -> dict:
@@ -138,7 +141,8 @@ def _plan(job: dict, voice: str) -> list[tts.Segment]:
     if voice not in ("female", "male"):
         raise HTTPException(400, "voice must be female or male")
     if voice not in job["plans"]:
-        job["plans"][voice] = tts.plan_segments(job["doc"].paragraphs, tts.VoiceSettings(gender=voice))
+        job["plans"][voice] = tts.plan_segments(
+            job["doc"].paragraphs, tts.VoiceSettings(gender=voice), max_chars=READ_ALONG_CHUNK)
     return job["plans"][voice]
 
 
@@ -148,16 +152,41 @@ def plan(job_id: str, voice: str = "female"):
     return [{"para": s.para_index} for s in _plan(_job(job_id), voice)]
 
 
+def _prepare(job_id: str, voice: str, segs: list, index: int) -> asyncio.Task:
+    """Start (or join) preparing one passage's speech in the background."""
+    key = (job_id, voice, index)
+    task = _inflight.get(key)
+    if task is None:
+        task = asyncio.create_task(tts._synth_one(segs[index], "+0%", _tts_limit))
+        _inflight[key] = task
+
+        def done(t: asyncio.Task) -> None:
+            _inflight.pop(key, None)
+            if not t.cancelled():
+                t.exception()  # a failed background preparation is retried on request
+
+        task.add_done_callback(done)
+    return task
+
+
+def _prepare_ahead(job_id: str, voice: str, segs: list, index: int) -> None:
+    for j in range(index + 1, min(index + 1 + PREPARE_AHEAD, len(segs))):
+        if not tts._cache_path(segs[j], "+0%").exists():
+            _prepare(job_id, voice, segs, j)
+
+
 @app.get("/api/segment/{job_id}/{index}.mp3")
 async def segment(job_id: str, index: int, voice: str = "female"):
     """Speech for one passage, made on demand (and cached), so reading starts at once.
+    While it is being read, the next passages are already being prepared.
     Speed is changed in the browser, so the audio is always made at normal speed."""
     segs = _plan(_job(job_id), voice)
     if not 0 <= index < len(segs):
         raise HTTPException(404, "no such passage")
     tts.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    _prepare_ahead(job_id, voice, segs, index)
     try:
-        path = await tts._synth_one(segs[index], "+0%", _tts_limit)
+        path = await asyncio.shield(_prepare(job_id, voice, segs, index))
     except Exception as e:
         raise HTTPException(502, f"Speech service failed: {e}")
     return Response(path.read_bytes(), media_type="audio/mpeg",
