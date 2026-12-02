@@ -154,6 +154,7 @@ def ends_sentence(text: str) -> bool:
     return bool(re.search(r"[.!?:;׃\"”'’)\]]\s*$", text))
 
 
+_GLUED_NOTE = re.compile(r"([\u05D0-\u05EA][.,;:!?\"'”׳״)])\d{1,3}(?=\s|$)")
 _SPEECH_DROP = re.compile(r"[∗†‡¶\ufffd]+|(?<=\w\w)[*#$+]+(?=[\s,.;:]|$)")
 
 
@@ -161,4 +162,6 @@ def speech_text(text: str) -> str:
     """Final cleanup before TTS: drop reference symbols that would be spoken
     ("asterisk", "dagger") but carry no meaning when listening."""
     text = _SPEECH_DROP.sub("", _SPEECH_DROP.sub("", text))
+    # Footnote numbers glued after a Hebrew word's punctuation in scanned text ("שמואל.1")
+    text = _GLUED_NOTE.sub(r"\1", text)
     return re.sub(r"\s{2,}", " ", text).strip()

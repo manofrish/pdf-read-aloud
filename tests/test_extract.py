@@ -128,6 +128,12 @@ def test_hyphenation():
     assert T.join_lines(["well-", "Known"]) == "well- Known"
 
 
+def test_speech_text_drops_glued_hebrew_note_numbers():
+    assert T.speech_text("יוסף, שמשון ושמואל.1 הרקע") == "יוסף, שמשון ושמואל. הרקע"
+    assert T.speech_text("עיון מחודש בנושא זה.6") == "עיון מחודש בנושא זה."
+    assert T.speech_text("בשנת 1450. ראו ב 10-1.") == "בשנת 1450. ראו ב 10-1."
+
+
 def test_speech_text_drops_reference_symbols():
     assert T.speech_text("Andreas Gal∗+, Brendan Eich∗ and Mike$") == "Andreas Gal, Brendan Eich and Mike"
     assert T.speech_text("costs $5 and C++ code") == "costs $5 and C++ code"
