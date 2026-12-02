@@ -431,29 +431,32 @@ def _median_gap(blocks: list[Block], body: float) -> float:
 
 
 def _gap_footnotes(candidates: list[Block], body: float, h: float) -> bool:
-    """Footnote area of a scanned page: below the widest clear gap in the lower part of
-    the page, the text is somewhat smaller AND more tightly spaced than the text above.
-    (Font sizes read from a scan's text layer are approximate, so 'smaller' alone is
-    not reliable there.)"""
+    """Footnote area of a scanned page: below a clear gap, the text is somewhat smaller
+    AND more tightly spaced than the text above, and made of full-width lines (not the
+    narrow cells of a table). Font sizes read from a scan's text layer are approximate,
+    so 'smaller' alone is not reliable there. Wider gaps are tried first."""
     rows = sorted(candidates, key=lambda b: b.bbox[1])
     if len(rows) < 4:
         return False
     normal = _median_gap(rows, body)
-    best, best_gap = None, max(2.5 * normal, 1.5 * body)
+    x0 = min(b.bbox[0] for b in rows)
+    x1 = max(b.bbox[2] for b in rows)
+    gaps = []
     for i in range(1, len(rows)):
         gap = rows[i].bbox[1] - max(b.bbox[3] for b in rows[:i])
-        if rows[i].bbox[1] > h * 0.4 and gap >= best_gap:
-            best, best_gap = i, gap
-    if best is None:
-        return False
-    above, below = rows[:best], rows[best:]
-    smaller = _weighted_size(below) <= _weighted_size(above) - 0.3
-    tighter = len(below) < 2 or _median_gap(below, body) <= 0.8 * _median_gap(above, body)
-    if not (smaller and tighter):
-        return False
-    for b in below:
-        b.kind, b.reason, b.uncertain = "footnote", "smaller, tighter text below a wide gap at the page bottom", False
-    return True
+        if rows[i].bbox[1] > h * 0.2 and gap >= max(2.5 * normal, 1.5 * body):
+            gaps.append((gap, i))
+    for _, i in sorted(gaps, reverse=True):
+        above, below = rows[:i], rows[i:]
+        smaller = _weighted_size(below) <= _weighted_size(above) - 0.3
+        tighter = len(below) < 2 or _median_gap(below, body) <= 0.8 * _median_gap(above, body)
+        wide = sum((b.bbox[2] - b.bbox[0]) >= 0.5 * (x1 - x0) for b in below) >= 0.6 * len(below)
+        if smaller and tighter and wide:
+            for b in below:
+                b.kind, b.uncertain = "footnote", False
+                b.reason = "smaller, tighter text below a wide gap at the page bottom"
+            return True
+    return False
 
 
 def _wide_gap_above(region: list[Block], candidates: list[Block], body: float) -> bool:
