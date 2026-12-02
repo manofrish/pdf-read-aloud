@@ -447,7 +447,13 @@ def _gap_footnotes(candidates: list[Block], body: float, h: float) -> bool:
             gaps.append((gap, i))
     for _, i in sorted(gaps, reverse=True):
         above, below = rows[:i], rows[i:]
-        smaller = _weighted_size(below) <= _weighted_size(above) - 0.3
+        # There must be real body text above the gap (not just a title and author line),
+        # and the notes must be smaller than the document's normal text size - not just
+        # smaller than a big title.
+        body_above = [b for b in above if b.size < body * 1.15]
+        if len(body_above) < 3 or _weighted_size(below) >= body:
+            continue
+        smaller = _weighted_size(below) <= _weighted_size(body_above) - 0.3
         tighter = len(below) < 2 or _median_gap(below, body) <= 0.8 * _median_gap(above, body)
         # Table cells sit side by side on the same line; footnote lines do not.
         side_by_side = sum(

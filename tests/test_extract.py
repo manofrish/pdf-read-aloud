@@ -93,6 +93,12 @@ def test_page_number_in_brackets_above_footer():
     assert not PAGE_NUM_RE.match("[116] see above")
 
 
+def test_title_gap_is_not_a_footnote_area(pdfs):
+    doc = analyze(pdfs["title_page.pdf"])
+    assert [b.kind for b in doc.blocks() if not b.is_read] == []
+    assert "Body line 12 of the article" in read_text(doc)
+
+
 def test_report_lists_skipped(pdfs):
     r = report(analyze(pdfs["english.pdf"]))
     assert "SKIP [footnote]" in r

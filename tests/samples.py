@@ -152,6 +152,19 @@ def hebrew_mirrored_ocr(path):
     doc.save(path)
 
 
+def title_page(path):
+    """An article's first page: big title, author, a gap, then normal body text and no
+    footnotes. Nothing here may be skipped."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=W, height=H)
+    page.insert_text((MARGIN, 120), "Moses in Egypt: A Study", fontsize=20)
+    page.insert_text((MARGIN, 150), "Author Name", fontsize=14)
+    for i in range(12):
+        page.insert_text((MARGIN, 260 + 18 * i),
+                         f"Body line {i + 1} of the article, written in the normal text size.", fontsize=11)
+    doc.save(path)
+
+
 ALL = {
     "english.pdf": english,
     "english_no_separator.pdf": lambda p: english(p, separator=False),
@@ -159,6 +172,7 @@ ALL = {
     "two_column.pdf": two_column,
     "hebrew_visual.pdf": hebrew_visual,
     "hebrew_mirrored_ocr.pdf": hebrew_mirrored_ocr,
+    "title_page.pdf": title_page,
 }
 
 if __name__ == "__main__":
