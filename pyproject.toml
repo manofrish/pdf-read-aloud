@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdf-read-aloud"
+version = "0.1.0"
+description = "Read PDFs aloud in English and Hebrew, skipping footnotes, headers and page numbers."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "pymupdf>=1.24",
+    "edge-tts>=7.0",
+]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+readaloud = "readaloud.cli:main"
+readaloud-web = "readaloud.web:main"
+
+[tool.setuptools]
+packages = ["readaloud"]
+
+[tool.setuptools.package-data]
+readaloud = ["static/*"]

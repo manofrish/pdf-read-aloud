@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Read Aloud</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --ink: #1f2328; --muted: #6a6f76; --line: #e3e1dc;
+    --accent: #2f6fdf; --accent-soft: #e8f0fd; --skip: #b4261f; --ok: #1f7a3a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181a; --card: #202225; --ink: #e8e8e6; --muted: #9a9ea4; --line: #33363a;
+            --accent: #6fa1ff; --accent-soft: #23314a; --skip: #ff8a80; --ok: #7bd389; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 140px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 36px; text-align: center; cursor: pointer;
+          transition: border-color .15s, background .15s; }
+  #drop.over, #drop:hover { border-color: var(--accent); background: var(--accent-soft); }
+  #drop strong { color: var(--accent); }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 14px; }
+  label { color: var(--muted); font-size: 14px; }
+  input[type=text], select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;
+          background: var(--card); color: var(--ink); }
+  button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 8px; border: 0; cursor: pointer;
+           background: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  .stats { display: flex; gap: 28px; flex-wrap: wrap; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .warn { color: var(--skip); font-size: 14px; margin: 8px 0 0; }
+  progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accent); }
+  #paras p { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer; border-inline-start: 3px solid transparent; }
+  #paras p:hover { background: var(--accent-soft); }
+  #paras p.now { background: var(--accent-soft); border-inline-start-color: var(--accent); }
+  #paras p.heading { font-weight: 700; font-size: 18px; }
+  #paras p .pg { color: var(--muted); font-size: 12px; margin-inline-start: 8px; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--muted); }
+  .skipped { font-size: 14px; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .skipped em { color: var(--skip); font-style: normal; font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  #player { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+            padding: 12px 20px; display: none; }
+  #player .in { max-width: 860px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
+  #player audio { flex: 1; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PDF Read Aloud</h1>
+  <p class="sub">English &amp; Hebrew · reads the main text, skips footnotes, headers and page numbers.
+    <span dir="rtl">· קורא את הטקסט הראשי ומדלג על הערות שוליים</span></p>
+
+  <div class="card">
+    <div id="drop">
+      <input id="file" type="file" accept="application/pdf" hidden>
+      <div><strong>Choose a PDF</strong> or drop it here</div>
+      <div id="fname" class="sub" style="margin:6px 0 0"></div>
+    </div>
+    <div class="row">
+      <label>Pages <input id="pages" type="text" placeholder="all (e.g. 1-5,8)" size="14"></label>
+      <label><input id="ocr" type="checkbox"> Scanned PDF (OCR)</label>
+      <label><input id="figs" type="checkbox"> Read text inside figures</label>
+    </div>
+  </div>
+
+  <div id="result" class="hidden">
+    <div class="card">
+      <div class="stats" id="stats"></div>
+      <div id="warnings"></div>
+      <div class="row">
+        <label>Voice <select id="voice"><option value="female">Female (Hila / Ava)</option>
+                                       <option value="male">Male (Avri / Andrew)</option></select></label>
+        <label>Speed <select id="rate">
+          <option value="-25">0.75×</option><option value="-10">0.9×</option>
+          <option value="0" selected>1×</option><option value="10">1.1×</option>
+          <option value="25">1.25×</option><option value="50">1.5×</option></select></label>
+        <button id="speak">Create audio</button>
+        <a id="prevlink" target="_blank"><button class="ghost" type="button">Color-coded preview PDF</button></a>
+      </div>
+      <progress id="prog" class="hidden" value="0" max="1"></progress>
+      <div id="err" class="warn"></div>
+    </div>
+
+    <div class="card">
+      <div id="paras"></div>
+      <details><summary id="skipsum"></summary><div id="skips"></div></details>
+    </div>
+  </div>
+</main>
+
+<div id="player"><div class="in">
+  <audio id="audio" controls preload="auto"></audio>
+  <a id="dl"><button class="ghost" type="button">Download MP3</button></a>
+</div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let job = null, timeline = [];
+
+const drop = $("drop");
+drop.onclick = () => $("file").click();
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) analyze(e.dataTransfer.files[0]); };
+$("file").onchange = () => $("file").files[0] && analyze($("file").files[0]);
+
+function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function analyze(file) {
+  $("fname").textContent = "Analysing " + file.name + " …";
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("ocr", $("ocr").checked);
+  fd.append("read_figures", $("figs").checked);
+  fd.append("pages", $("pages").value.trim());
+  const r = await fetch("/api/analyze", { method: "POST", body: fd });
+  const data = await r.json();
+  if (!r.ok) { $("fname").textContent = data.detail || "Failed"; return; }
+  job = data.job;
+  $("fname").textContent = file.name;
+  $("player").style.display = "none";
+  $("audio").removeAttribute("src");
+  const words = data.paragraphs.reduce((n, p) => n + p.text.split(/\s+/).length, 0);
+  const notes = data.skipped.filter(s => s.kind === "footnote").length;
+  $("stats").innerHTML = `
+    <div class="stat"><b>${data.paragraphs.length}</b><span>paragraphs to read</span></div>
+    <div class="stat"><b>${words.toLocaleString()}</b><span>words · ~${Math.max(1, Math.round(words / 150))} min</span></div>
+    <div class="stat"><b>${notes}</b><span>footnotes skipped</span></div>
+    <div class="stat"><b>${data.skipped.length - notes}</b><span>headers / page numbers / other skipped</span></div>`;
+  $("warnings").innerHTML = data.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join("");
+  $("paras").innerHTML = data.paragraphs.map((p, i) =>
+    `<p data-i="${i}" dir="${p.lang === "he" ? "rtl" : "ltr"}" class="${p.kind}">${esc(p.text)}<span class="pg">p.${p.page}</span></p>`).join("");
+  $("skipsum").textContent = `Skipped blocks (${data.skipped.length}) — check nothing important is here`;
+  $("skips").innerHTML = data.skipped.map(s =>
+    `<div class="skipped" dir="auto"><em>${s.kind}</em> · p.${s.page} · ${esc(s.text.slice(0, 220))}</div>`).join("");
+  $("prevlink").href = `/api/preview/${job}`;
+  $("result").classList.remove("hidden");
+  $("err").textContent = "";
+}
+
+$("speak").onclick = async () => {
+  if (!job) return;
+  $("speak").disabled = true; $("err").textContent = "";
+  const fd = new FormData();
+  fd.append("voice", $("voice").value);
+  fd.append("rate", $("rate").value);
+  await fetch(`/api/speak/${job}`, { method: "POST", body: fd });
+  $("prog").classList.remove("hidden");
+  const poll = setInterval(async () => {
+    const s = await (await fetch(`/api/status/${job}`)).json();
+    $("prog").max = s.total || 1; $("prog").value = s.done;
+    if (s.error) { clearInterval(poll); $("err").textContent = s.error; $("speak").disabled = false; }
+    if (s.ready) {
+      clearInterval(poll);
+      timeline = s.timeline;
+      $("prog").classList.add("hidden");
+      $("speak").disabled = false;
+      $("audio").src = `/api/audio/${job}?t=${Date.now()}`;
+      $("dl").href = `/api/audio/${job}`;
+      $("player").style.display = "block";
+      $("audio").play().catch(() => {});
+    }
+  }, 700);
+};
+
+// Read-along: highlight the paragraph being spoken; click a paragraph to jump to it.
+$("audio").ontimeupdate = () => {
+  const t = $("audio").currentTime;
+  let cur = null;
+  for (const [start, i] of timeline) { if (start <= t) cur = i; else break; }
+  document.querySelectorAll("#paras p.now").forEach(p => { if (+p.dataset.i !== cur) p.classList.remove("now"); });
+  const el = document.querySelector(`#paras p[data-i="${cur}"]`);
+  if (el && !el.classList.contains("now")) { el.classList.add("now"); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+};
+$("paras").onclick = (e) => {
+  const p = e.target.closest("p[data-i]");
+  if (!p || !timeline.length) return;
+  const hit = timeline.find(([, i]) => i === +p.dataset.i);
+  if (hit) { $("audio").currentTime = hit[0]; $("audio").play(); }
+};
+</script>
+</body>
+</html>
