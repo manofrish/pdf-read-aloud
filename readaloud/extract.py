@@ -432,13 +432,14 @@ def _median_gap(blocks: list[Block], body: float) -> float:
 
 def _gap_footnotes(candidates: list[Block], body: float, h: float) -> bool:
     """Footnote area of a scanned page: below a clear gap, the text is somewhat smaller
-    AND more tightly spaced than the text above, and is not a table (no cells side by
-    side). Font sizes read from a scan's text layer are approximate,
+    AND more tightly spaced than the text above, and is not a table. Font sizes read from a scan's text layer are approximate,
     so 'smaller' alone is not reliable there. Wider gaps are tried first."""
     rows = sorted(candidates, key=lambda b: b.bbox[1])
     if len(rows) < 4:
         return False
     normal = _median_gap(rows, body)
+    x0 = min(b.bbox[0] for b in rows)
+    x1 = max(b.bbox[2] for b in rows)
     gaps = []
     for i in range(1, len(rows)):
         gap = rows[i].bbox[1] - max(b.bbox[3] for b in rows[:i])
@@ -452,7 +453,10 @@ def _gap_footnotes(candidates: list[Block], body: float, h: float) -> bool:
         side_by_side = sum(
             any(o is not b and min(o.bbox[3], b.bbox[3]) - max(o.bbox[1], b.bbox[1]) > 2 for o in below)
             for b in below)
-        not_table = side_by_side <= 0.3 * len(below)
+        # ...and footnote lines run the full text width (a table row read as one line
+        # still has narrow cells). A short note area (1-3 lines) may be short lines.
+        wide = sum((b.bbox[2] - b.bbox[0]) >= 0.5 * (x1 - x0) for b in below) >= 0.6 * len(below)
+        not_table = side_by_side <= 0.3 * len(below) and (wide or len(below) <= 3)
         if smaller and tighter and not_table:
             for b in below:
                 b.kind, b.uncertain = "footnote", False
