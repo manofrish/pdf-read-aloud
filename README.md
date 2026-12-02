@@ -32,16 +32,149 @@ text** and **skips footnotes**, running headers, page numbers and diagram labels
 
 ## Install
 
-Requires Python 3.9+.
+You need **Python 3.9 or newer** and an internet connection (the voices are online).
+Installation takes a few minutes and is done once.
+
+### macOS
+
+**1. Check Python.** Open *Terminal* and run:
 
 ```bash
-pip install "pdf-read-aloud[web] @ git+https://github.com/manofrish/pdf-read-aloud.git"
+python3 --version
 ```
 
-Optional:
-- **ffmpeg**, for short pauses between paragraphs (`winget install ffmpeg` /
-  `brew install ffmpeg` / `apt install ffmpeg`).
-- **Tesseract** with the Hebrew language pack, only for scanned PDFs.
+If it is missing or older than 3.9, install it from https://www.python.org/downloads/ (or
+with Homebrew: `brew install python`) and open a new Terminal window.
+
+**2. Get the code.** The repository is private, so use the GitHub CLI (it handles the
+login):
+
+```bash
+brew install gh
+```
+```bash
+gh auth login
+```
+```bash
+mkdir -p ~/repos && gh repo clone manofrish/pdf-read-aloud ~/repos/pdf-read-aloud
+```
+
+No GitHub CLI? On the repository page click **Code → Download ZIP**, and unzip it to
+`~/repos/pdf-read-aloud`.
+
+**3. Install the tool** into its own folder (a "virtual environment"), so it doesn't mix
+with other Python programs:
+
+```bash
+python3 -m venv ~/pdf-read-aloud-env
+```
+```bash
+~/pdf-read-aloud-env/bin/pip install -e "$HOME/repos/pdf-read-aloud[web]"
+```
+
+**4. Make the commands available everywhere** (once):
+
+```bash
+echo 'export PATH="$HOME/pdf-read-aloud-env/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+```
+
+**5. Optional extras:**
+
+```bash
+brew install ffmpeg                       # short pauses between paragraphs in MP3 files
+```
+```bash
+brew install tesseract tesseract-lang     # only for scanned PDFs without a text layer (--ocr)
+```
+
+**6. Start it:**
+
+```bash
+readaloud-web
+```
+
+### Windows
+
+1. Install Python from https://www.python.org/downloads/ and tick **"Add python.exe to
+   PATH"** in the installer.
+2. Get the code: install the GitHub CLI (`winget install GitHub.cli`), run `gh auth login`,
+   then `gh repo clone manofrish/pdf-read-aloud $HOME\repos\pdf-read-aloud` - or download
+   the ZIP as above.
+3. In PowerShell:
+
+```powershell
+py -m venv $HOME\pdf-read-aloud-env
+```
+```powershell
+& $HOME\pdf-read-aloud-env\Scripts\pip install -e "$HOME\repos\pdf-read-aloud[web]"
+```
+```powershell
+& $HOME\pdf-read-aloud-env\Scripts\readaloud-web
+```
+
+Optional: `winget install ffmpeg`.
+
+### Linux
+
+```bash
+sudo apt install python3-venv ffmpeg      # Debian/Ubuntu; ffmpeg is optional
+```
+```bash
+gh repo clone manofrish/pdf-read-aloud ~/repos/pdf-read-aloud
+```
+```bash
+python3 -m venv ~/pdf-read-aloud-env && ~/pdf-read-aloud-env/bin/pip install -e "$HOME/repos/pdf-read-aloud[web]"
+```
+
+For scanned PDFs: `sudo apt install tesseract-ocr tesseract-ocr-heb`.
+
+### Updating
+
+Because the tool is installed from your copy of the code (`-e`), updating is just getting
+the latest code and restarting `readaloud-web`:
+
+```bash
+cd ~/repos/pdf-read-aloud && gh repo sync
+```
+
+(or `git pull`, or download the ZIP again). If an update adds new dependencies, run the
+`pip install -e` command from step 3 again.
+
+### Uninstalling
+
+Delete the two folders `~/pdf-read-aloud-env` and `~/repos/pdf-read-aloud`, and remove the
+`export PATH=...pdf-read-aloud-env...` line from `~/.zshrc`. Cached speech is in
+`~/.cache/readaloud` and can be deleted too.
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `zsh: command not found: pip` | Use the full path `~/pdf-read-aloud-env/bin/pip` (step 3), or `python3 -m pip`. |
+| `error: externally-managed-environment` | Don't install into the system Python - use the virtual environment from step 3. |
+| `could not read Username for 'https://github.com'` | The repository is private: clone with `gh repo clone` (step 2) or download the ZIP. |
+| `readaloud-web: command not found` | Run step 4 and open a new Terminal, or use the full path `~/pdf-read-aloud-env/bin/readaloud-web`. |
+| "Speech service failed" | Check the internet connection and try again; the voices are an online service. |
+| Port 8000 is already in use | `readaloud-web --port 8001`, then open http://127.0.0.1:8001 |
+| `--ocr` says Tesseract is missing | Install it (step 5). If it still can't find the Hebrew data, set `TESSDATA_PREFIX` to Tesseract's `tessdata` folder. |
+
+### התקנה מהירה (macOS)
+
+```bash
+gh repo clone manofrish/pdf-read-aloud ~/repos/pdf-read-aloud
+```
+```bash
+python3 -m venv ~/pdf-read-aloud-env
+```
+```bash
+~/pdf-read-aloud-env/bin/pip install -e "$HOME/repos/pdf-read-aloud[web]"
+```
+```bash
+~/pdf-read-aloud-env/bin/readaloud-web
+```
+
+הדפדפן ייפתח בכתובת http://127.0.0.1:8000. גוררים לשם קובץ PDF ולוחצים ▶.
+אם `gh` לא מותקן: `brew install gh` ואז `gh auth login`. פירוט מלא ופתרון בעיות - למעלה.
 
 ## Use
 
