@@ -7,24 +7,25 @@
 <style>
   :root {
     --bg: #f6f5f2; --card: #fff; --ink: #1f2328; --muted: #6a6f76; --line: #e3e1dc;
-    --accent: #2f6fdf; --accent-soft: #e8f0fd; --skip: #b4261f; --ok: #1f7a3a;
+    --accent: #2f6fdf; --accent-soft: #e8f0fd; --skip: #b4261f; --mark: rgba(255, 214, 10, .38);
+    --mark-edge: #e0a800;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #17181a; --card: #202225; --ink: #e8e8e6; --muted: #9a9ea4; --line: #33363a;
-            --accent: #6fa1ff; --accent-soft: #23314a; --skip: #ff8a80; --ok: #7bd389; }
+            --accent: #6fa1ff; --accent-soft: #23314a; --skip: #ff8a80; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
          background: var(--bg); color: var(--ink); }
-  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 140px; }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 20px 150px; }
   h1 { font-size: 26px; margin: 0 0 4px; }
   .sub { color: var(--muted); margin: 0 0 24px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
-  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 36px; text-align: center; cursor: pointer;
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 30px; text-align: center; cursor: pointer;
           transition: border-color .15s, background .15s; }
   #drop.over, #drop:hover { border-color: var(--accent); background: var(--accent-soft); }
   #drop strong { color: var(--accent); }
-  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 14px; }
   label { color: var(--muted); font-size: 14px; }
   input[type=text], select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;
           background: var(--card); color: var(--ink); }
@@ -37,6 +38,28 @@
   .stat span { color: var(--muted); font-size: 13px; }
   .warn { color: var(--skip); font-size: 14px; margin: 8px 0 0; }
   progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--accent); }
+  .hidden { display: none !important; }
+
+  /* tabs */
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* read-along PDF viewer */
+  #pdfPages { display: flex; flex-direction: column; gap: 18px; align-items: center; }
+  .page { position: relative; width: 100%; max-width: 860px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15);
+          border-radius: 4px; overflow: hidden; }
+  .page img { display: block; width: 100%; height: auto; }
+  .page .no { position: absolute; top: 6px; right: 10px; font-size: 12px; color: #888; }
+  .box { position: absolute; border-radius: 3px; cursor: pointer; transition: background .15s; }
+  .box:hover { background: rgba(47, 111, 223, .10); outline: 1px solid rgba(47, 111, 223, .35); }
+  .box.now { background: var(--mark); outline: 2px solid var(--mark-edge); }
+  .skipbox { position: absolute; pointer-events: none;
+             background: repeating-linear-gradient(135deg, rgba(180,38,31,.10) 0 6px, transparent 6px 12px);
+             outline: 1px dashed rgba(180,38,31,.55); border-radius: 3px; }
+  body:not(.showskip) .skipbox { display: none; }
+
+  /* text list (MP3 tab) */
   #paras p { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer; border-inline-start: 3px solid transparent; }
   #paras p:hover { background: var(--accent-soft); }
   #paras p.now { background: var(--accent-soft); border-inline-start-color: var(--accent); }
@@ -46,11 +69,17 @@
   summary { cursor: pointer; color: var(--muted); }
   .skipped { font-size: 14px; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); }
   .skipped em { color: var(--skip); font-style: normal; font-weight: 600; font-size: 12px; text-transform: uppercase; }
-  #player { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
-            padding: 12px 20px; display: none; }
-  #player .in { max-width: 860px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
-  #player audio { flex: 1; }
-  .hidden { display: none; }
+
+  /* bottom bars */
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+         padding: 10px 20px; z-index: 10; }
+  .bar .in { max-width: 900px; margin: 0 auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .bar audio { flex: 1; min-width: 240px; }
+  .ctl { width: 44px; height: 44px; padding: 0; font-size: 18px; border-radius: 50%; }
+  .ctl.small { width: 38px; height: 38px; font-size: 14px; background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  #rstatus { color: var(--muted); font-size: 14px; flex: 1; min-width: 160px; }
+  #rtext { font-size: 14px; color: var(--muted); max-width: 900px; margin: 6px auto 0; white-space: nowrap;
+           overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
@@ -76,36 +105,75 @@
     <div class="card">
       <div class="stats" id="stats"></div>
       <div id="warnings"></div>
-      <div class="row">
-        <label>Voice <select id="voice"><option value="female">Female (Hila / Ava)</option>
-                                       <option value="male">Male (Avri / Andrew)</option></select></label>
-        <label>Speed <select id="rate">
-          <option value="-25">0.75×</option><option value="-10">0.9×</option>
-          <option value="0" selected>1×</option><option value="10">1.1×</option>
-          <option value="25">1.25×</option><option value="50">1.5×</option></select></label>
-        <button id="speak">Create audio</button>
-        <a id="prevlink" target="_blank"><button class="ghost" type="button">Color-coded preview PDF</button></a>
-      </div>
-      <progress id="prog" class="hidden" value="0" max="1"></progress>
-      <div id="err" class="warn"></div>
     </div>
 
-    <div class="card">
-      <div id="paras"></div>
-      <details><summary id="skipsum"></summary><div id="skips"></div></details>
+    <div class="tabs">
+      <button id="tabRead" class="on">▶ Read along in the PDF</button>
+      <button id="tabMp3">♫ Text &amp; MP3</button>
+    </div>
+
+    <!-- read-along -->
+    <div id="readView">
+      <div class="card" style="padding:12px 16px">
+        <div class="row" style="margin:0">
+          <label>Voice <select id="rvoice"><option value="female">Female (Hila / Ava)</option>
+                                           <option value="male">Male (Avri / Andrew)</option></select></label>
+          <label>Speed <select id="rspeed">
+            <option value="0.75">0.75×</option><option value="0.9">0.9×</option>
+            <option value="1" selected>1×</option><option value="1.15">1.15×</option>
+            <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+            <option value="1.75">1.75×</option><option value="2">2×</option></select></label>
+          <label><input id="showskip" type="checkbox"> Show skipped parts</label>
+          <span class="sub" style="margin:0;font-size:13px">Click any paragraph on the page to read from there.</span>
+        </div>
+      </div>
+      <div id="pdfPages"></div>
+    </div>
+
+    <!-- text & MP3 -->
+    <div id="mp3View" class="hidden">
+      <div class="card">
+        <div class="row" style="margin:0">
+          <label>Voice <select id="voice"><option value="female">Female (Hila / Ava)</option>
+                                         <option value="male">Male (Avri / Andrew)</option></select></label>
+          <label>Speed <select id="rate">
+            <option value="-25">0.75×</option><option value="-10">0.9×</option>
+            <option value="0" selected>1×</option><option value="10">1.1×</option>
+            <option value="25">1.25×</option><option value="50">1.5×</option></select></label>
+          <button id="speak">Create MP3</button>
+          <a id="prevlink" target="_blank"><button class="ghost" type="button">Color-coded preview PDF</button></a>
+        </div>
+        <progress id="prog" class="hidden" value="0" max="1"></progress>
+        <div id="err" class="warn"></div>
+      </div>
+      <div class="card">
+        <div id="paras"></div>
+        <details><summary id="skipsum"></summary><div id="skips"></div></details>
+      </div>
     </div>
   </div>
 </main>
 
-<div id="player"><div class="in">
+<!-- read-along controls -->
+<div id="readBar" class="bar hidden"><div class="in">
+  <button class="ctl small" id="rprev" title="Previous paragraph">⏮</button>
+  <button class="ctl" id="rplay" title="Play / pause (space)">▶</button>
+  <button class="ctl small" id="rnext" title="Next paragraph">⏭</button>
+  <span id="rstatus">Press ▶ to start reading</span>
+  <audio id="reader" preload="auto"></audio>
+</div><div id="rtext" dir="auto"></div></div>
+
+<!-- MP3 player -->
+<div id="player" class="bar hidden"><div class="in">
   <audio id="audio" controls preload="auto"></audio>
   <a id="dl"><button class="ghost" type="button">Download MP3</button></a>
 </div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let job = null, timeline = [];
+let job = null, data = null, timeline = [];
 
+/* ------------------------------------------------------------------ upload */
 const drop = $("drop");
 drop.onclick = () => $("file").click();
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
@@ -116,6 +184,7 @@ $("file").onchange = () => $("file").files[0] && analyze($("file").files[0]);
 function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
 async function analyze(file) {
+  stopReading();
   $("fname").textContent = "Analysing " + file.name + " …";
   const fd = new FormData();
   fd.append("file", file);
@@ -123,30 +192,204 @@ async function analyze(file) {
   fd.append("read_figures", $("figs").checked);
   fd.append("pages", $("pages").value.trim());
   const r = await fetch("/api/analyze", { method: "POST", body: fd });
-  const data = await r.json();
-  if (!r.ok) { $("fname").textContent = data.detail || "Failed"; return; }
-  job = data.job;
+  const d = await r.json();
+  if (!r.ok) { $("fname").textContent = d.detail || "Failed"; return; }
+  data = d; job = d.job;
   $("fname").textContent = file.name;
-  $("player").style.display = "none";
+  $("player").classList.add("hidden");
   $("audio").removeAttribute("src");
-  const words = data.paragraphs.reduce((n, p) => n + p.text.split(/\s+/).length, 0);
-  const notes = data.skipped.filter(s => s.kind === "footnote").length;
+
+  const words = d.paragraphs.reduce((n, p) => n + p.text.split(/\s+/).length, 0);
+  const notes = d.skipped.filter(s => s.kind === "footnote").length;
   $("stats").innerHTML = `
-    <div class="stat"><b>${data.paragraphs.length}</b><span>paragraphs to read</span></div>
+    <div class="stat"><b>${d.paragraphs.length}</b><span>paragraphs to read</span></div>
     <div class="stat"><b>${words.toLocaleString()}</b><span>words · ~${Math.max(1, Math.round(words / 150))} min</span></div>
     <div class="stat"><b>${notes}</b><span>footnotes skipped</span></div>
-    <div class="stat"><b>${data.skipped.length - notes}</b><span>headers / page numbers / other skipped</span></div>`;
-  $("warnings").innerHTML = data.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join("");
-  $("paras").innerHTML = data.paragraphs.map((p, i) =>
+    <div class="stat"><b>${d.skipped.length - notes}</b><span>headers / page numbers / other skipped</span></div>`;
+  $("warnings").innerHTML = d.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join("");
+
+  // text list
+  $("paras").innerHTML = d.paragraphs.map((p, i) =>
     `<p data-i="${i}" dir="${p.lang === "he" ? "rtl" : "ltr"}" class="${p.kind}">${esc(p.text)}<span class="pg">p.${p.page}</span></p>`).join("");
-  $("skipsum").textContent = `Skipped blocks (${data.skipped.length}) — check nothing important is here`;
-  $("skips").innerHTML = data.skipped.map(s =>
+  $("skipsum").textContent = `Skipped blocks (${d.skipped.length}) — check nothing important is here`;
+  $("skips").innerHTML = d.skipped.map(s =>
     `<div class="skipped" dir="auto"><em>${s.kind}</em> · p.${s.page} · ${esc(s.text.slice(0, 220))}</div>`).join("");
   $("prevlink").href = `/api/preview/${job}`;
-  $("result").classList.remove("hidden");
   $("err").textContent = "";
+
+  buildPages();
+  $("result").classList.remove("hidden");
+  showTab("read");
+  await loadPlan();
 }
 
+/* ------------------------------------------------------------------ tabs */
+function showTab(which) {
+  const read = which === "read";
+  $("tabRead").classList.toggle("on", read);
+  $("tabMp3").classList.toggle("on", !read);
+  $("readView").classList.toggle("hidden", !read);
+  $("mp3View").classList.toggle("hidden", read);
+  $("readBar").classList.toggle("hidden", !read);
+  if (read) { $("audio").pause(); $("player").classList.add("hidden"); }
+  else { pauseReading(); if ($("audio").src) $("player").classList.remove("hidden"); }
+}
+$("tabRead").onclick = () => showTab("read");
+$("tabMp3").onclick = () => showTab("mp3");
+
+/* ------------------------------------------------------------------ PDF pages with clickable paragraphs */
+function pct(v, total) { return (100 * v / total).toFixed(3) + "%"; }
+
+function buildPages() {
+  const holder = $("pdfPages");
+  holder.innerHTML = "";
+  const sizes = {};
+  for (const pg of data.pages) {
+    sizes[pg.page] = pg;
+    const div = document.createElement("div");
+    div.className = "page";
+    div.id = "page-" + pg.page;
+    div.style.aspectRatio = `${pg.width} / ${pg.height}`;
+    div.innerHTML = `<img loading="lazy" alt="page ${pg.page}" src="/api/page/${job}/${pg.page}.png"><span class="no">${pg.page}</span>`;
+    holder.appendChild(div);
+  }
+  const place = (el, page, [x0, y0, x1, y1]) => {
+    const s = sizes[page]; const pad = 2;
+    el.style.left = pct(x0 - pad, s.width); el.style.top = pct(y0 - pad, s.height);
+    el.style.width = pct(x1 - x0 + 2 * pad, s.width); el.style.height = pct(y1 - y0 + 2 * pad, s.height);
+  };
+  data.paragraphs.forEach((p, i) => {
+    for (const [page, ...bb] of p.boxes) {
+      const host = $("page-" + page); if (!host) continue;
+      const b = document.createElement("div");
+      b.className = "box"; b.dataset.i = i; b.title = "Read from here";
+      place(b, page, bb);
+      host.appendChild(b);
+    }
+  });
+  data.skipped.forEach(s => {
+    const host = $("page-" + s.page); if (!host) return;
+    const b = document.createElement("div");
+    b.className = "skipbox"; b.title = `${s.kind} — not read`;
+    place(b, s.page, s.box);
+    host.appendChild(b);
+  });
+}
+$("pdfPages").onclick = (e) => {
+  const b = e.target.closest(".box");
+  if (b) startAtParagraph(+b.dataset.i);
+};
+$("showskip").onchange = () => document.body.classList.toggle("showskip", $("showskip").checked);
+
+/* ------------------------------------------------------------------ read-along engine
+   The text is spoken passage by passage. Each passage's audio is made on demand, so
+   reading starts at once; the next passage is fetched while the current one plays. */
+let plan = [], cur = -1, playing = false, cache = new Map(), token = 0;
+const reader = $("reader");
+
+async function loadPlan() {
+  plan = await (await fetch(`/api/plan/${job}?voice=${$("rvoice").value}`)).json();
+  cache = new Map(); cur = -1;
+  $("rstatus").textContent = "Press ▶ to start reading — or click a paragraph on the page";
+  $("rtext").textContent = "";
+}
+
+function segUrl(i) { return `/api/segment/${job}/${i}.mp3?voice=${$("rvoice").value}`; }
+
+function fetchSeg(i) {
+  if (i < 0 || i >= plan.length) return null;
+  if (!cache.has(i)) {
+    const p = fetch(segUrl(i)).then(async r => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "speech failed");
+      return URL.createObjectURL(await r.blob());
+    });
+    p.catch(() => cache.delete(i));
+    cache.set(i, p);
+  }
+  return cache.get(i);
+}
+
+async function playSeg(i) {
+  if (i < 0 || i >= plan.length) { finish(); return; }
+  const my = ++token;
+  cur = i; playing = true;
+  setPlayIcon();
+  mark(plan[i].para);
+  $("rstatus").textContent = `Loading… (paragraph ${plan[i].para + 1} of ${data.paragraphs.length})`;
+  let url;
+  try { url = await fetchSeg(i); }
+  catch (e) {
+    if (my !== token) return;
+    // one retry, then give up with a clear message
+    try { cache.delete(i); url = await fetchSeg(i); }
+    catch (e2) { playing = false; setPlayIcon(); $("rstatus").textContent = "⚠ " + e2.message + " — press ▶ to retry"; return; }
+  }
+  if (my !== token) return;            // user jumped elsewhere meanwhile
+  reader.src = url;
+  reader.playbackRate = +$("rspeed").value;
+  try { await reader.play(); } catch (e) { playing = false; setPlayIcon(); return; }
+  const p = data.paragraphs[plan[i].para];
+  $("rstatus").textContent = `Page ${p.page} · paragraph ${plan[i].para + 1} of ${data.paragraphs.length}`;
+  fetchSeg(i + 1); fetchSeg(i + 2);   // prefetch so there is no gap
+  // free memory of passages far behind
+  for (const [k, v] of cache) if (k < i - 3) { v.then(URL.revokeObjectURL).catch(() => {}); cache.delete(k); }
+}
+
+reader.onended = () => { if (playing) playSeg(cur + 1); };
+
+function mark(paraIndex) {
+  document.querySelectorAll(".box.now").forEach(b => b.classList.remove("now"));
+  const boxes = document.querySelectorAll(`.box[data-i="${paraIndex}"]`);
+  boxes.forEach(b => b.classList.add("now"));
+  if (boxes[0]) boxes[0].scrollIntoView({ block: "center", behavior: "smooth" });
+  $("rtext").textContent = data.paragraphs[paraIndex].text;
+  document.querySelectorAll("#paras p.now").forEach(p => p.classList.remove("now"));
+}
+
+function startAtParagraph(p) {
+  const i = plan.findIndex(s => s.para === p);
+  if (i >= 0) { reader.pause(); playSeg(i); }
+}
+function pauseReading() { if (!playing) return; playing = false; reader.pause(); setPlayIcon(); $("rstatus").textContent = "Paused"; }
+function stopReading() { token++; playing = false; reader.pause(); setPlayIcon(); }
+function finish() { playing = false; setPlayIcon(); $("rstatus").textContent = "Finished ✓"; cur = -1; }
+function setPlayIcon() { $("rplay").textContent = playing ? "⏸" : "▶"; }
+
+$("rplay").onclick = () => {
+  if (playing) { pauseReading(); return; }
+  if (cur >= 0 && reader.src && reader.currentTime > 0 && !reader.ended) {
+    playing = true; setPlayIcon(); reader.play();
+    const p = data.paragraphs[plan[cur].para];
+    $("rstatus").textContent = `Page ${p.page} · paragraph ${plan[cur].para + 1} of ${data.paragraphs.length}`;
+  } else playSeg(cur >= 0 ? cur : 0);
+};
+$("rnext").onclick = () => {
+  const para = cur >= 0 ? plan[cur].para : -1;
+  const i = plan.findIndex(s => s.para > para);
+  if (i >= 0) { reader.pause(); playSeg(i); }
+};
+$("rprev").onclick = () => {
+  if (cur < 0) return;
+  const para = plan[cur].para;
+  // restart this paragraph if we are well into it, else go to the previous one
+  const target = reader.currentTime > 2 || cur > plan.findIndex(s => s.para === para) ? para : Math.max(0, para - 1);
+  startAtParagraph(target);
+};
+$("rspeed").onchange = () => { reader.playbackRate = +$("rspeed").value; };
+$("rvoice").onchange = async () => {
+  const para = cur >= 0 ? plan[cur].para : null, was = playing;
+  stopReading();
+  await loadPlan();
+  if (was && para !== null) startAtParagraph(para);
+};
+document.addEventListener("keydown", (e) => {
+  if ($("readView").classList.contains("hidden") || ["INPUT", "SELECT"].includes(e.target.tagName)) return;
+  if (e.code === "Space") { e.preventDefault(); $("rplay").click(); }
+  if (e.code === "ArrowRight" || e.code === "ArrowDown") { e.preventDefault(); $("rnext").click(); }
+  if (e.code === "ArrowLeft" || e.code === "ArrowUp") { e.preventDefault(); $("rprev").click(); }
+});
+
+/* ------------------------------------------------------------------ MP3 */
 $("speak").onclick = async () => {
   if (!job) return;
   $("speak").disabled = true; $("err").textContent = "";
@@ -166,19 +409,18 @@ $("speak").onclick = async () => {
       $("speak").disabled = false;
       $("audio").src = `/api/audio/${job}?t=${Date.now()}`;
       $("dl").href = `/api/audio/${job}`;
-      $("player").style.display = "block";
+      if (!$("mp3View").classList.contains("hidden")) $("player").classList.remove("hidden");
       $("audio").play().catch(() => {});
     }
   }, 700);
 };
 
-// Read-along: highlight the paragraph being spoken; click a paragraph to jump to it.
 $("audio").ontimeupdate = () => {
   const t = $("audio").currentTime;
-  let cur = null;
-  for (const [start, i] of timeline) { if (start <= t) cur = i; else break; }
-  document.querySelectorAll("#paras p.now").forEach(p => { if (+p.dataset.i !== cur) p.classList.remove("now"); });
-  const el = document.querySelector(`#paras p[data-i="${cur}"]`);
+  let c = null;
+  for (const [start, i] of timeline) { if (start <= t) c = i; else break; }
+  document.querySelectorAll("#paras p.now").forEach(p => { if (+p.dataset.i !== c) p.classList.remove("now"); });
+  const el = document.querySelector(`#paras p[data-i="${c}"]`);
   if (el && !el.classList.contains("now")) { el.classList.add("now"); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
 };
 $("paras").onclick = (e) => {

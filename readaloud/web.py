@@ -12,7 +12,9 @@ import webbrowser
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
+
+import pymupdf
 
 from . import extract, tts
 
@@ -20,6 +22,7 @@ STATIC = Path(__file__).parent / "static"
 WORK = Path(tempfile.gettempdir()) / "readaloud-web"
 app = FastAPI(title="PDF Read Aloud")
 jobs: dict[str, dict] = {}
+_tts_limit = asyncio.Semaphore(4)
 
 
 def _job(job_id: str) -> dict:
@@ -56,17 +59,26 @@ async def analyze(
         raise HTTPException(400, f"Could not read this PDF: {e}")
     await asyncio.to_thread(extract.annotate, doc, str(folder / "preview.pdf"))
     jobs[job_id] = {"doc": doc, "folder": folder, "name": Path(file.filename or "document").stem,
-                    "done": 0, "total": 0, "ready": False, "error": None, "timeline": []}
+                    "done": 0, "total": 0, "ready": False, "error": None, "timeline": [],
+                    "plans": {}}
+    pdf_doc = pymupdf.open(str(pdf))
+    page_sizes = {p.number: (pdf_doc[p.number].rect.width, pdf_doc[p.number].rect.height)
+                  for p in doc.pages}
     return {
         "job": job_id,
         "report": extract.report(doc),
         "warnings": doc.warnings,
+        "pages": [
+            {"page": n + 1, "width": w, "height": h} for n, (w, h) in page_sizes.items()
+        ],
         "paragraphs": [
-            {"text": p.text, "lang": p.lang, "page": p.page + 1, "kind": p.kind}
+            {"text": p.text, "lang": p.lang, "page": p.page + 1, "kind": p.kind,
+             "boxes": [[pg + 1, *[round(v, 1) for v in bb]] for pg, bb in p.boxes]}
             for p in doc.paragraphs
         ],
         "skipped": [
-            {"text": b.text, "kind": b.kind, "page": b.page + 1, "reason": b.reason}
+            {"text": b.text, "kind": b.kind, "page": b.page + 1, "reason": b.reason,
+             "box": [round(v, 1) for v in b.bbox]}
             for b in doc.blocks() if not b.is_read
         ],
     }
@@ -107,6 +119,49 @@ def audio(job_id: str):
     if not path.exists():
         raise HTTPException(404, "audio not ready")
     return FileResponse(path, media_type="audio/mpeg", filename=f"{job['name']}.mp3")
+
+
+@app.get("/api/page/{job_id}/{page}.png")
+def page_image(job_id: str, page: int):
+    """Page picture for the read-along viewer (page is 1-based)."""
+    job = _job(job_id)
+    path = job["folder"] / f"page-{page}.png"
+    if not path.exists():
+        pdf_doc = pymupdf.open(str(job["folder"] / "input.pdf"))
+        if not 1 <= page <= pdf_doc.page_count:
+            raise HTTPException(404, "no such page")
+        pdf_doc[page - 1].get_pixmap(dpi=144).save(str(path))
+    return FileResponse(path, media_type="image/png")
+
+
+def _plan(job: dict, voice: str) -> list[tts.Segment]:
+    if voice not in ("female", "male"):
+        raise HTTPException(400, "voice must be female or male")
+    if voice not in job["plans"]:
+        job["plans"][voice] = tts.plan_segments(job["doc"].paragraphs, tts.VoiceSettings(gender=voice))
+    return job["plans"][voice]
+
+
+@app.get("/api/plan/{job_id}")
+def plan(job_id: str, voice: str = "female"):
+    """The passages read one by one in read-along mode, with their paragraph."""
+    return [{"para": s.para_index} for s in _plan(_job(job_id), voice)]
+
+
+@app.get("/api/segment/{job_id}/{index}.mp3")
+async def segment(job_id: str, index: int, voice: str = "female"):
+    """Speech for one passage, made on demand (and cached), so reading starts at once.
+    Speed is changed in the browser, so the audio is always made at normal speed."""
+    segs = _plan(_job(job_id), voice)
+    if not 0 <= index < len(segs):
+        raise HTTPException(404, "no such passage")
+    tts.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        path = await tts._synth_one(segs[index], "+0%", _tts_limit)
+    except Exception as e:
+        raise HTTPException(502, f"Speech service failed: {e}")
+    return Response(path.read_bytes(), media_type="audio/mpeg",
+                    headers={"Cache-Control": "max-age=86400"})
 
 
 @app.get("/api/preview/{job_id}")

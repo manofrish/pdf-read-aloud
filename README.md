@@ -24,8 +24,10 @@ text** and **skips footnotes**, running headers, page numbers and diagram labels
   preview PDF shows what is read (green) and what is skipped (red/gray). Uncertain text is
   **read**, not dropped.
 - **Scanned PDFs**: optional OCR with Tesseract (`heb+eng`).
-- **Two ways to use it**: a command-line tool, or a local web page with read-along
-  highlighting (click any paragraph to jump there).
+- **Read along in the PDF**: the web page shows the PDF itself, starts reading right away
+  and highlights the paragraph being read on the page. Click any paragraph to read from
+  there; change speed or voice on the fly. You can also show the skipped parts hatched in red.
+- **MP3 too**: make one MP3 file of the whole document, from the web page or the command line.
 
 ## Install
 
@@ -48,8 +50,13 @@ Optional:
 readaloud-web
 ```
 
-Your browser opens at http://127.0.0.1:8000. Drop in a PDF, check what will be read, then
-click **Create audio**.
+Your browser opens at http://127.0.0.1:8000. Drop in a PDF, then either:
+
+- **▶ Read along in the PDF**: press ▶ (or click any paragraph on the page). The paragraph
+  being read is highlighted in yellow. Keyboard: space = play/pause, ←/→ = previous/next
+  paragraph.
+- **♫ Text & MP3**: check the extracted text and skipped blocks, then **Create MP3** to
+  download the whole document as one audio file.
 
 ### Command line
 

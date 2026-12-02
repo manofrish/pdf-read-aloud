@@ -59,6 +59,8 @@ class Paragraph:
     lang: str
     page: int
     kind: str  # body | heading
+    # Where the paragraph is on the pages: [(page, (x0, y0, x1, y1)), ...]
+    boxes: list = field(default_factory=list)
 
 
 @dataclass
@@ -462,8 +464,10 @@ def _build_paragraphs(pages: list[PageInfo]) -> list[Paragraph]:
                 continue
             if paras and prev is not None and _continues(prev, b):
                 paras[-1].text = T.join_lines([paras[-1].text, b.text])
+                paras[-1].boxes.append((b.page, b.bbox))
             else:
-                paras.append(Paragraph(text=b.text, lang=b.lang, page=p.number, kind=b.kind))
+                paras.append(Paragraph(text=b.text, lang=b.lang, page=p.number, kind=b.kind,
+                                       boxes=[(b.page, b.bbox)]))
             prev = b
     for para in paras:
         para.lang = T.language_of(para.text)
