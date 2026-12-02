@@ -22,7 +22,7 @@ BOLD_FLAG = 16
 MARKER_RE = re.compile(r"^[\s(\[]*(\d{1,3}|[*†‡§¶]+|[א-ת]['׳]?)[\s).\]]")
 SUP_MARKER_RE = re.compile(r"^[\s(\[]*(\d{1,3}|[*†‡§¶]+|[a-z]|[א-ת])[\s).\],]*$")
 PAGE_NUM_RE = re.compile(
-    r"^[\s\-–—|]*((page|p\.|עמוד|עמ['׳]?)\s*)?\d{1,4}(\s*(of|/|מתוך)\s*\d{1,4})?[\s\-–—|]*$",
+    r"^[\s\-–—|\[\](){}]*((page|p\.|עמוד|עמ['׳]?)\s*)?\d{1,4}(\s*(of|/|מתוך)\s*\d{1,4})?[\s\-–—|\[\](){}]*$",
     re.I,
 )
 
@@ -36,6 +36,7 @@ class Block:
     size: float  # char-weighted average font size
     bold: bool
     sup_markers: list[str] = field(default_factory=list)
+    rtl: bool = False  # direction used when rebuilding this block's lines
     kind: str = "body"  # body | heading | footnote | header | footer | page_number | figure
     uncertain: bool = False
     reason: str = ""
@@ -70,6 +71,7 @@ class PageInfo:
     scanned: bool = False
     ocr_used: bool = False
     separator_y: float | None = None
+    mirrored: bool = False
 
 
 @dataclass
@@ -238,6 +240,7 @@ def _blocks_from_dict(page_no: int, b: dict) -> list[Block]:
             size=c["wsize"] / c["chars"] if c["chars"] else c["size"],
             bold=c["bold"] > 0.6 * max(c["chars"], 1),
             sup_markers=c["markers"],
+            rtl=rtl,
         ))
     return out
 
@@ -285,7 +288,26 @@ def _extract_page(page, page_no: int, ocr: bool, ocr_lang: str) -> PageInfo:
             for sp in line["spans"]:
                 sp["text"] = "".join(c["c"] for c in sp.get("chars", []))
         info.blocks.extend(_blocks_from_dict(page_no, b))
+    _fix_mirrored_layer(info)
     return info
+
+
+def _fix_mirrored_layer(info: PageInfo) -> None:
+    """Some PDFs - typically scans with an invisible OCR text layer (e.g. JSTOR) - place
+    Hebrew characters left-to-right in reading order instead of where they appear.
+    Rebuilding from positions then reverses the text. If most Hebrew words on the page
+    come out with final letters (ך ם ן ף ץ) at the start, undo the reversal."""
+    logical = reversed_ = 0
+    for b in info.blocks:
+        lo, rv = T._final_letter_votes(b.text)
+        logical, reversed_ = logical + lo, reversed_ + rv
+    if reversed_ < 3 or reversed_ <= 2 * logical:
+        return
+    info.mirrored = True
+    for b in info.blocks:
+        b.lines = [T.visual_to_logical(l, rtl=b.rtl) if T.HEB_LETTER.search(l) else l for l in b.lines]
+        if T.HEB_LETTER.search(b.raw_first_line):
+            b.raw_first_line = T.visual_to_logical(b.raw_first_line, rtl=b.rtl)
 
 
 # --------------------------------------------------------------------------- classification
@@ -327,6 +349,12 @@ def _mark_running_headers(pages: list[PageInfo], doc, body: float) -> None:
             elif b.size <= body * 0.85 and len(t) < 80 and not T.ends_sentence(t):
                 b.kind = "header" if top else "footer"
                 b.reason = "short small-font text in page margin"
+        # A page number is often just above the footer / below the header, outside the
+        # margin band: check the first and last remaining text on the page.
+        rest = sorted((b for b in p.blocks if b.kind == "body"), key=lambda b: b.bbox[1])
+        for b in rest[:1] + rest[-1:]:
+            if PAGE_NUM_RE.match(b.text):
+                b.kind, b.reason = "page_number", "page number"
 
 
 def _classify_footnotes(p: PageInfo, page, body: float) -> None:
@@ -376,6 +404,8 @@ def _classify_footnotes(p: PageInfo, page, body: float) -> None:
     ]
     if matched or (starts_marker and body_markers):
         reason = "small font at page bottom, numbered like the note markers in the text"
+    elif _wide_gap_above(region, candidates, body):
+        reason = "smaller text below a wide gap at the page bottom"
     elif max(b.size for b in region) <= body * 0.85:
         reason = "much smaller font at the bottom of the column (bottom note)"
     else:
@@ -385,6 +415,22 @@ def _classify_footnotes(p: PageInfo, page, body: float) -> None:
         return
     for b in region:
         b.kind, b.reason = "footnote", reason
+
+
+def _wide_gap_above(region: list[Block], candidates: list[Block], body: float) -> bool:
+    """Is the bottom region set off from the text above by a gap much wider than the
+    normal line spacing? (The footnote area of a scanned page.)"""
+    rest = sorted((b for b in candidates if b not in region), key=lambda b: b.bbox[1])
+    top = min(b.bbox[1] for b in region)
+    x0, x1 = min(b.bbox[0] for b in region), max(b.bbox[2] for b in region)
+    above = [b for b in rest if b.bbox[3] <= top + 1 and b.bbox[0] < x1 and b.bbox[2] > x0]
+    if not above:
+        return False
+    gap = top - max(b.bbox[3] for b in above)
+    gaps = sorted(g for a, b in zip(rest, rest[1:])
+                  if 0 <= (g := b.bbox[1] - a.bbox[3]) < body * 3)
+    normal = gaps[len(gaps) // 2] if gaps else body * 0.5
+    return gap >= max(2.5 * normal, body * 1.5)
 
 
 def _mark_figures(p: PageInfo, page, body: float) -> None:
@@ -505,7 +551,12 @@ def analyze(
     page_numbers = pages if pages else list(range(doc.page_count))
     infos = [_extract_page(doc[n], n, ocr, ocr_lang) for n in page_numbers]
 
-    body = _body_size(infos)
+    for info in infos:
+        page_text = " ".join(b.text for b in info.blocks)
+        if "JSTOR is a not-for-profit service" in page_text and "jstor.org" in page_text:
+            for b in info.blocks:
+                b.kind, b.reason = "cover", "JSTOR cover page"
+    body = _body_size([i for i in infos if not any(b.kind == "cover" for b in i.blocks)] or infos)
     _mark_running_headers(infos, doc, body)
     for info in infos:
         _classify_footnotes(info, doc[info.number], body)
@@ -568,6 +619,7 @@ COLORS = {
     "page_number": (0.5, 0.5, 0.5),
     "figure": (0.6, 0.2, 0.8),
     "garbled": (0.5, 0.3, 0.1),
+    "cover": (0.5, 0.5, 0.5),
 }
 
 

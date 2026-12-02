@@ -136,12 +136,29 @@ def hebrew_visual(path):
     doc.save(path)
 
 
+def hebrew_mirrored_ocr(path):
+    """A scanned page's invisible OCR layer with Hebrew placed left-to-right in reading
+    order (as in JSTOR scans): the positions are mirrored relative to the page image."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=W, height=H)
+    lines = [
+        "לידת משה בראי המיתולוגיה המצרית",
+        "סיפור הולדתו של משה בספר שמות הוא אחד הסיפורים המוכרים ביותר במקרא.",
+        "החוקרים הצביעו על הקבלות רבות בין הסיפור לבין מיתוסים מן המזרח הקדום.",
+    ]
+    for i, line in enumerate(lines):
+        page.insert_text((MARGIN, 100 + 20 * i), line, fontfile=HEB_FONT, fontname="dv",
+                         fontsize=11, render_mode=3)  # 3 = invisible text, as in OCR layers
+    doc.save(path)
+
+
 ALL = {
     "english.pdf": english,
     "english_no_separator.pdf": lambda p: english(p, separator=False),
     "hebrew.pdf": hebrew,
     "two_column.pdf": two_column,
     "hebrew_visual.pdf": hebrew_visual,
+    "hebrew_mirrored_ocr.pdf": hebrew_mirrored_ocr,
 }
 
 if __name__ == "__main__":

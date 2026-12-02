@@ -79,6 +79,20 @@ def test_hebrew_visual_order_repaired(pdfs):
     assert text.endswith(".")
 
 
+def test_hebrew_mirrored_ocr_layer(pdfs):
+    doc = analyze(pdfs["hebrew_mirrored_ocr.pdf"])
+    assert doc.pages[0].mirrored
+    text = read_text(doc)
+    assert "לידת משה בראי המיתולוגיה המצרית" in text
+    assert "סיפור הולדתו של משה בספר שמות" in text
+
+
+def test_page_number_in_brackets_above_footer():
+    from readaloud.extract import PAGE_NUM_RE
+    assert PAGE_NUM_RE.match("[116]") and PAGE_NUM_RE.match("- 12 -") and PAGE_NUM_RE.match("(7)")
+    assert not PAGE_NUM_RE.match("[116] see above")
+
+
 def test_report_lists_skipped(pdfs):
     r = report(analyze(pdfs["english.pdf"]))
     assert "SKIP [footnote]" in r

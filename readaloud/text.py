@@ -95,6 +95,7 @@ def normalize(text: str) -> str:
         "\ufb01": "fi", "\ufb02": "fl", "\ufb00": "ff", "\ufb03": "ffi", "\ufb04": "ffl",
         "\u00a0": " ", "\u2009": " ", "\u200f": "", "\u200e": "", "\u202a": "", "\u202b": "",
         "\u202c": "", "\u00ad": "", "\ufeff": "", "\u2029": " ", "\u2028": " ",
+        "\x00": "", "&lrm;": "", "&rlm;": "",
     }
     for a, b in repl.items():
         text = text.replace(a, b)
